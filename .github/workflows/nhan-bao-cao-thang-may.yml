@@ -1,0 +1,53 @@
+name: nhan-bao-cao-thang-may
+
+# Mỗi sáng một phiên Claude trên TÀI KHOẢN CLAUDE của chủ doanh nghiệp tự tìm tin thang máy
+# (làm theo prompts/bao-cao-thang-may.md) rồi gửi báo cáo vào đây:
+#   POST https://api.github.com/repos/<OWNER>/<REPO>/dispatches
+#   body: {"event_type":"gui-bao-cao-thang-may","client_payload":{"tong_quan":"…","muc":[…],"thong_ke":"…","mode":""}}
+# Workflow này KHÔNG gọi Claude API (không cần ANTHROPIC_API_KEY): chỉ kiểm tra, chống trùng,
+# ghi bảng 14.6 (nếu đã nối Lark App) và gửi thẻ báo cáo vào nhóm Lark.
+# Nội dung báo cáo được đọc từ file sự kiện, không đưa vào biến môi trường → không hiện trong log.
+
+on:
+  repository_dispatch:
+    types: [gui-bao-cao-thang-may]
+
+concurrency:
+  group: bao-cao-thang-may
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Nạp bộ nhớ tin đã báo cáo (chống trùng giữa các ngày)
+        uses: actions/cache/restore@v4
+        with:
+          path: .bo-nho
+          key: bo-nho-thang-may-${{ github.run_id }}
+          restore-keys: bo-nho-thang-may-
+      - name: Kiểm tra + ghi bảng 14.6 + gửi nhóm Lark
+        env:
+          LARK_APP_SECRET:     ${{ secrets.LARK_APP_SECRET }}
+          LARK_WEBHOOK_URL:    ${{ secrets.LARK_WEBHOOK_URL }}
+          LARK_WEBHOOK_SECRET: ${{ secrets.LARK_WEBHOOK_SECRET }}
+          LARK_APP_ID:     ${{ vars.LARK_APP_ID }}
+          LARK_BASE_ID:    ${{ vars.LARK_BASE_ID }}
+          LARK_DOMAIN:     ${{ vars.LARK_DOMAIN }}
+          TABLE_THANG_MAY: ${{ vars.TABLE_THANG_MAY }}
+          TM_LINK_BANG:    ${{ vars.TM_LINK_BANG }}
+          MODE:            ${{ github.event.client_payload.mode }}
+        run: |
+          if [ "$MODE" = "--dry-run" ]; then node scripts/bao-cao-thang-may.js --tu-payload --dry-run
+          else node scripts/bao-cao-thang-may.js --tu-payload; fi
+      - name: Lưu bộ nhớ tin đã báo cáo
+        if: success() && hashFiles('.bo-nho/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .bo-nho
+          key: bo-nho-thang-may-${{ github.run_id }}

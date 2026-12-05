@@ -5,6 +5,10 @@
  *
  *   node scripts/bao-cao-thang-may.js            chạy thật: nghiên cứu → ghi bảng 14.6 → gửi báo cáo vào nhóm Lark
  *   node scripts/bao-cao-thang-may.js --dry-run  chỉ nghiên cứu + in báo cáo, KHÔNG ghi Base, KHÔNG gửi tin
+ *   node scripts/bao-cao-thang-may.js --tu-payload       KHÔNG gọi Claude API: nhận báo cáo có sẵn (do phiên Claude trên
+ *                                                        tài khoản của chủ doanh nghiệp gửi qua repository_dispatch, xem
+ *                                                        prompts/bao-cao-thang-may.md) → kiểm tra, chống trùng, ghi 14.6, gửi Lark
+ *   node scripts/bao-cao-thang-may.js --tu-file=bc.json  như trên nhưng đọc từ file (để chạy thử trên máy)
  *
  * Cách làm (2 lượt gọi Claude):
  *   1) NGHIÊN CỨU — Claude tự tìm (web_search) và mở trang (web_fetch) trên Facebook, TikTok, YouTube,
@@ -25,11 +29,15 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const SDK = require('@anthropic-ai/sdk');
+// SDK Claude chỉ nạp khi tự nghiên cứu bằng API — chế độ --tu-payload chạy được không cần `npm install`.
+let SDK = null;
+const sdk = () => SDK || (SDK = require('@anthropic-ai/sdk'));
 const L = require('./lib/lark');
 const { SPEC, NHOM, NGUON, UU_TIEN } = require('./lib/bang-thang-may');
 
 const DRY = process.argv.includes('--dry-run');
+const TU_FILE = (process.argv.find(a => a.startsWith('--tu-file=')) || '').slice('--tu-file='.length);
+const TU_PAYLOAD = process.argv.includes('--tu-payload') || Boolean(TU_FILE);
 
 const env = (k, d = '') => (process.env[k] || '').trim() || d;
 const MODEL = env('TM_MODEL', 'claude-opus-5-5');
@@ -436,10 +444,57 @@ function tomTatGithub(ngay, tongQuan, moi, thongKe) {
   fs.appendFileSync(f, out + `\n_${thongKe}_\n`);
 }
 
+// ───────────────────────── Nguồn báo cáo ─────────────────────────
+/** Tự nghiên cứu bằng Claude API (cần ANTHROPIC_API_KEY). */
+async function tuNghienCuu(ngay, ganDay) {
+  const client = new (sdk().Anthropic)({ maxRetries: 3 });
+  const userText =
+    `Hôm nay là ${thuCua(ngay)}, ngày ${ddmmyyyy(ngay)} (giờ Việt Nam). Hãy quét và viết báo cáo thị trường thang máy cho hôm nay.\n\n` +
+    `ĐÃ BÁO CÁO (${NGAY_NHO} ngày qua — không lặp lại):\n` +
+    (ganDay.length ? ganDay.map(r => `- ${r.tieuDe || '(không tiêu đề)'} — ${r.link}`).join('\n') : '(chưa có)');
+  L.log('Bước 1/3 — Claude đang tìm kiếm và đọc tin…');
+  const { report, responses } = await nghienCuu(client, userText);
+  if (!report) throw new Error('Claude không trả về báo cáo (văn bản rỗng).');
+  L.log(`  xong: ${usage.search} lượt tìm, ${usage.fetch} lượt mở trang, báo cáo ${report.length} ký tự.`);
+  L.log('Bước 2/3 — chuẩn hoá báo cáo thành dữ liệu…');
+  const data = await chuanHoa(client, report);
+  return { report, data, seen: linkDaThay(responses) };
+}
+
+/** Báo cáo có sẵn: client_payload của repository_dispatch (đọc từ file sự kiện, KHÔNG qua biến env để khỏi lộ ra log). */
+function docPayload() {
+  const file = TU_FILE || process.env.GITHUB_EVENT_PATH;
+  if (!file) throw new Error('--tu-payload cần chạy trong GitHub Actions (repository_dispatch) hoặc dùng --tu-file=đường-dẫn.json');
+  const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const p = j.client_payload || j;
+  if (!p || !Array.isArray(p.muc)) throw new Error('Báo cáo gửi tới không có danh sách "muc".');
+  return p;
+}
+
+/** Ép 1 mục về đúng khuôn: nhóm/nguồn/ưu tiên phải nằm trong danh sách, chữ không quá dài. */
+function chuanMuc(m) {
+  if (!m || typeof m !== 'object') return null;
+  const t = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const nhom = NHOM.find(x => x === t(m.nhom, 40));
+  if (!nhom) return null;
+  return {
+    nhom,
+    tieu_de: t(m.tieu_de, 200) || '(không tiêu đề)',
+    tom_tat: t(m.tom_tat, 600),
+    nguon: NGUON.includes(t(m.nguon, 20)) ? t(m.nguon, 20) : 'Khác',
+    ngay_dang: t(m.ngay_dang, 10),
+    khu_vuc: t(m.khu_vuc, 120),
+    doi_tuong: t(m.doi_tuong, 160),
+    uu_tien: UU_TIEN.includes(t(m.uu_tien, 20)) ? t(m.uu_tien, 20) : 'Trung bình',
+    goi_y: t(m.goi_y, 300),
+    link: t(m.link, 1000),
+  };
+}
+
 // ───────────────────────── Chạy ─────────────────────────
 async function main() {
   const ngay = homNay();
-  L.log(`Báo cáo thang máy ngày ${ddmmyyyy(ngay)} — model ${MODEL}, effort ${EFFORT}${DRY ? ' — DRY-RUN' : ''}`);
+  L.log(`Báo cáo thang máy ngày ${ddmmyyyy(ngay)} — ${TU_PAYLOAD ? 'nhận báo cáo có sẵn từ phiên Claude' : `model ${MODEL}, effort ${EFFORT}`}${DRY ? ' — DRY-RUN' : ''}`);
 
   // 1) Tin nào đã báo cáo (bộ nhớ + bảng 14.6) — để chống trùng và nhắc Claude đừng lặp lại.
   const coLark = Boolean(L.APP_ID && process.env.LARK_APP_SECRET && L.BASE_ID);
@@ -477,30 +532,26 @@ async function main() {
     .map(r => [keyOf(r.link), r])).values()]
     .slice(0, 150);
 
-  // 2) Nghiên cứu.
-  const client = new SDK.Anthropic({ maxRetries: 3 });
-  const userText =
-    `Hôm nay là ${thuCua(ngay)}, ngày ${ddmmyyyy(ngay)} (giờ Việt Nam). Hãy quét và viết báo cáo thị trường thang máy cho hôm nay.\n\n` +
-    `ĐÃ BÁO CÁO (${NGAY_NHO} ngày qua — không lặp lại):\n` +
-    (ganDay.length ? ganDay.map(r => `- ${r.tieuDe || '(không tiêu đề)'} — ${r.link}`).join('\n') : '(chưa có)');
-  L.log('Bước 1/3 — Claude đang tìm kiếm và đọc tin…');
-  const { report, responses } = await nghienCuu(client, userText);
-  if (!report) throw new Error('Claude không trả về báo cáo (văn bản rỗng).');
-  L.log(`  xong: ${usage.search} lượt tìm, ${usage.fetch} lượt mở trang, báo cáo ${report.length} ký tự.`);
-
-  // 3) Chuẩn hoá thành JSON.
-  L.log('Bước 2/3 — chuẩn hoá báo cáo thành dữ liệu…');
-  const data = await chuanHoa(client, report);
+  // 2–3) Lấy báo cáo: có sẵn từ phiên Claude (payload) hoặc tự nghiên cứu bằng Claude API.
+  let report, data, seen = null, nguon = '';
+  if (TU_PAYLOAD) {
+    data = docPayload();
+    report = JSON.stringify(data, null, 2);
+    nguon = 'Claude (tài khoản của anh)' + (data.thong_ke ? ' · ' + String(data.thong_ke).slice(0, 120) : '');
+    L.log(`Nhận báo cáo có sẵn: ${(data.muc || []).length} mục.`);
+  } else {
+    ({ report, data, seen } = await tuNghienCuu(ngay, ganDay));
+  }
   const tongQuan = String(data.tong_quan || '').trim();
-  const muc = Array.isArray(data.muc) ? data.muc : [];
+  const muc = (Array.isArray(data.muc) ? data.muc : []).slice(0, 60).map(chuanMuc).filter(Boolean);
 
   // 4) Kiểm link + chống trùng.
-  const seen = linkDaThay(responses);
   const moi = [], bia = [], trung = [];
   const trongLo = new Set();
   for (const m of muc) {
     const k = parseLink(m.link);
-    const thay = k && (seen.strict.has(k.strict) || (!k.hasQuery && seen.loose.has(k.loose)));
+    // Tự nghiên cứu: link phải có trong kết quả công cụ. Báo cáo có sẵn: phiên Claude đã tự kiểm, ở đây chỉ kiểm dạng link.
+    const thay = k && (!seen || seen.strict.has(k.strict) || (!k.hasQuery && seen.loose.has(k.loose)));
     if (!thay) { bia.push(m); continue; }
     if (daCo.has(k.strict) || trongLo.has(k.strict)) { trung.push(m); continue; }
     trongLo.add(k.strict);
@@ -508,13 +559,14 @@ async function main() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(m.ngay_dang)) m.ngay_dang = '';
     moi.push(m);
   }
-  if (bia.length) L.log(`! Bỏ ${bia.length} mục vì link không có trong kết quả tìm kiếm: ${bia.map(m => m.link).join(' , ').slice(0, 400)}`);
-  const cp = chiPhi();
+  if (bia.length) L.log(`! Bỏ ${bia.length} mục vì link không hợp lệ / không có trong kết quả tìm kiếm: ${bia.map(m => m.link).join(' , ').slice(0, 400)}`);
+  const cp = TU_PAYLOAD ? null : chiPhi();
   const thongKe = `${moi.length} mục mới · bỏ ${trung.length} trùng, ${bia.length} link không xác minh · ` +
-    `${usage.search} lượt tìm, ${usage.fetch} lượt mở trang` + (cp != null ? ` · chi phí ước tính ~$${cp.toFixed(2)}` : '') +
+    (TU_PAYLOAD ? nguon : `${usage.search} lượt tìm, ${usage.fetch} lượt mở trang`) +
+    (cp != null ? ` · chi phí ước tính ~$${cp.toFixed(2)}` : '') +
     (table || DRY ? '' : ` · chưa nối bảng ${SPEC.key}`);
   L.log('Kết quả: ' + thongKe);
-  L.log(`  token: vào ${usage.in}, ra ${usage.out}, ghi cache ${usage.cw}, đọc cache ${usage.cr}`);
+  if (!TU_PAYLOAD) L.log(`  token: vào ${usage.in}, ra ${usage.out}, ghi cache ${usage.cw}, đọc cache ${usage.cr}`);
 
   if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice title=Báo cáo thang máy::${thongKe}`);
   if (!congKhai) {
@@ -559,6 +611,7 @@ async function main() {
 }
 
 function loiDeHieu(e) {
+  if (!SDK) return e.message || String(e);
   if (e instanceof SDK.CredentialsError) return 'Thiếu ANTHROPIC_API_KEY → tạo key ở console.anthropic.com rồi đặt vào GitHub Secrets.';
   if (e instanceof SDK.AuthenticationError) return 'ANTHROPIC_API_KEY sai hoặc đã bị thu hồi → tạo key mới rồi cập nhật Secret.';
   if (e instanceof SDK.PermissionDeniedError) return `API key không có quyền dùng ${MODEL} / web search → kiểm tra cài đặt tổ chức trên Claude Console (${e.message}).`;

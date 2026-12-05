@@ -77,7 +77,10 @@ tool:
       desc: "Đăng bài/Reel từ 14.3 lên Facebook theo record_id (nút) / lịch"
     - event_type: bao-cao-thang-may
       script: node scripts/bao-cao-thang-may.js
-      desc: "Mỗi sáng 06:47 (lịch cron) — tổng hợp tin thang máy → 14.6 + gửi báo cáo vào nhóm Lark"
+      desc: "Tự nghiên cứu bằng Claude API (cần ANTHROPIC_API_KEY) → 14.6 + nhóm Lark — chạy tay"
+    - event_type: gui-bao-cao-thang-may
+      script: node scripts/bao-cao-thang-may.js --tu-payload
+      desc: "Mỗi sáng phiên Claude (tài khoản chủ DN, prompts/bao-cao-thang-may.md) gửi báo cáo → kiểm tra, 14.6, nhóm Lark"
 
 # ── O — OUTPUT ──
 output:
