@@ -1,0 +1,9 @@
+{
+  "name": "mentor-club-facebook",
+  "private": true,
+  "description": "Module Facebook ⇄ Lark Base + agent báo cáo thị trường thang máy (chạy trên GitHub Actions)",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
+  }
+}

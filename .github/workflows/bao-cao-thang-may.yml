@@ -1,0 +1,71 @@
+name: bao-cao-thang-may
+
+# Agent tổng hợp tin thị trường THANG MÁY (Facebook · TikTok · YouTube · báo · diễn đàn) → bảng 14.6 + nhóm Lark.
+# Tự chạy MỖI SÁNG lúc ~06:47 giờ VN (cron tính theo UTC: 23:47 hôm trước). GitHub có thể chạy trễ 5–30 phút.
+# Lịch chỉ chạy trên nhánh mặc định (main) của repo.
+#
+# Gọi qua HTTP:  POST https://api.github.com/repos/<OWNER>/<REPO>/dispatches
+#   body: {"event_type":"bao-cao-thang-may","client_payload":{...}}
+# Hoặc bấm tay: tab Actions → bao-cao-thang-may → Run workflow.
+
+on:
+  schedule:
+    - cron: '47 23 * * *'
+  repository_dispatch:
+    types: [bao-cao-thang-may]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Để trống = chạy thật (ghi bảng 14.6 + gửi tin Lark) | --dry-run = chỉ nghiên cứu, xem báo cáo ở tab Summary'
+        required: false
+        default: ''
+
+concurrency:
+  group: bao-cao-thang-may
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Tổng hợp tin thang máy → bảng 14.6 + nhóm Lark
+        env:
+          # Bí mật — Settings → Secrets and variables → Actions → Secrets
+          ANTHROPIC_API_KEY:   ${{ secrets.ANTHROPIC_API_KEY }}
+          LARK_APP_SECRET:     ${{ secrets.LARK_APP_SECRET }}
+          LARK_WEBHOOK_URL:    ${{ secrets.LARK_WEBHOOK_URL }}
+          LARK_WEBHOOK_SECRET: ${{ secrets.LARK_WEBHOOK_SECRET }}
+          # Cấu hình — Settings → Secrets and variables → Actions → Variables
+          LARK_APP_ID:     ${{ github.event.client_payload.lark_app_id || vars.LARK_APP_ID }}
+          LARK_BASE_ID:    ${{ github.event.client_payload.base_id || vars.LARK_BASE_ID }}
+          LARK_DOMAIN:     ${{ vars.LARK_DOMAIN }}
+          TABLE_THANG_MAY: ${{ github.event.client_payload.table_thang_may || vars.TABLE_THANG_MAY }}
+          TM_KHU_VUC:      ${{ github.event.client_payload.khu_vuc || vars.TM_KHU_VUC }}
+          TM_DOI_THU:      ${{ github.event.client_payload.doi_thu || vars.TM_DOI_THU }}
+          TM_THUONG_HIEU:  ${{ github.event.client_payload.thuong_hieu || vars.TM_THUONG_HIEU }}
+          TM_GHI_CHU:      ${{ github.event.client_payload.ghi_chu || vars.TM_GHI_CHU }}
+          TM_LINK_BANG:    ${{ vars.TM_LINK_BANG }}
+          TM_MODEL:        ${{ vars.TM_MODEL }}
+          TM_EFFORT:       ${{ vars.TM_EFFORT }}
+          TM_MAX_SEARCH:   ${{ vars.TM_MAX_SEARCH }}
+          TM_MAX_FETCH:    ${{ vars.TM_MAX_FETCH }}
+          MODE:            ${{ github.event.client_payload.mode || github.event.inputs.mode }}
+        # MODE đi qua biến môi trường, không chèn thẳng vào lệnh — tránh chèn lệnh lạ qua client_payload.
+        run: |
+          if [ "$MODE" = "--dry-run" ]; then node scripts/bao-cao-thang-may.js --dry-run
+          else node scripts/bao-cao-thang-may.js; fi
+      - name: Lưu báo cáo (tải về ở mục Artifacts, giữ 30 ngày)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bao-cao-thang-may
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30

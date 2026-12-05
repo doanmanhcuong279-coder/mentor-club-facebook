@@ -9,6 +9,7 @@ version: 1.0.0
 skills:
   - hmh-AIOS-facebook-lark     # kéo số liệu Page/Post/Ads
   - dang-reel-facebook         # đăng bài/Reel lên Facebook
+  - bao-cao-thang-may          # agent Claude tổng hợp tin thị trường thang máy mỗi sáng
 
 # ── I — INPUT ──
 input:
@@ -21,9 +22,13 @@ input:
       - "Đăng bài/Reel (14.3) → Variable TABLE_DANGBAI"
       - "Ads Account  → Variable TABLE_ADS_ACCOUNT"
       - "Ads Daily    → Variable TABLE_ADS_DAILY"
+      - "Tin thang máy (14.6) → Variable TABLE_THANG_MAY (tuỳ chọn, agent tự tạo nếu thiếu)"
   secrets:
     - LARK_APP_SECRET
     - FB_USER_TOKEN
+    - ANTHROPIC_API_KEY        # agent bao-cao-thang-may
+    - LARK_WEBHOOK_URL         # bot nhóm Lark nhận báo cáo
+    - LARK_WEBHOOK_SECRET      # tuỳ chọn — bật "chữ ký" cho bot
   variables:
     - LARK_APP_ID
     - LARK_DOMAIN
@@ -34,6 +39,12 @@ input:
     - TABLE_ADS_ACCOUNT
     - TABLE_ADS_DAILY
     - AD_ACCOUNT_ID
+    - TABLE_THANG_MAY
+    - TM_KHU_VUC
+    - TM_DOI_THU
+    - TM_THUONG_HIEU
+    - TM_GHI_CHU
+    - TM_LINK_BANG
   phieu_input: 00-PHIEU-INPUT.md
   preflight: node check-itto.mjs
 
@@ -41,6 +52,7 @@ input:
 tech:
   - Lark Base
   - Facebook Graph API (Pages · Posts · Ad Accounts · Ads Insights)
+  - Claude API (web search + web fetch) — agent báo cáo thang máy
   - GitHub Actions
   - "Node >= 18"
 
@@ -63,11 +75,15 @@ tool:
     - event_type: dang-bai
       script: node scripts/post-feed.js
       desc: "Đăng bài/Reel từ 14.3 lên Facebook theo record_id (nút) / lịch"
+    - event_type: bao-cao-thang-may
+      script: node scripts/bao-cao-thang-may.js
+      desc: "Mỗi sáng 06:47 (lịch cron) — tổng hợp tin thang máy → 14.6 + gửi báo cáo vào nhóm Lark"
 
 # ── O — OUTPUT ──
 output:
   writes_back:
     - "TABLE_PAGES / POSTS / ADS_ACCOUNT / ADS_DAILY: upsert số liệu"
     - "TABLE_DANGBAI (14.3): id bài đăng + trạng thái, theo record_id"
+    - "TABLE_THANG_MAY (14.6): tin mới mỗi ngày (chống trùng theo Link) + thẻ báo cáo trong nhóm Lark"
   proof: "tab Actions xanh + các bảng có dữ liệu + bài lên Page"
   multi_tenant: "1 repo phục vụ nhiều base: truyền base_id/table_* qua client_payload."
