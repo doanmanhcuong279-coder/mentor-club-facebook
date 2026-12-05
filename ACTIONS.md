@@ -1,4 +1,4 @@
-# Chi tiết 6 action
+# Chi tiết 7 action
 
 Mọi action gọi chung **một URL**, chỉ khác `event_type`:
 
@@ -204,6 +204,22 @@ Các cột **Cost per …**, **Tháng**, **Năm** là công thức — Lark tự
 
 ---
 
+## 6. `bao-cao-thang-may` — agent tin thị trường thang máy → bảng 14.6 + nhóm Lark
+
+Tự chạy **mỗi sáng ~06:47 giờ VN** (lịch cron trong workflow), không cần Lark gọi. Gọi tay khi muốn chạy thêm:
+
+| Tham số `client_payload` | Ý nghĩa |
+|---|---|
+| `mode` | `""` = chạy thật (ghi 14.6 + gửi tin) · `"--dry-run"` = chỉ nghiên cứu, xem báo cáo ở tab Summary |
+| `khu_vuc` · `doi_thu` · `thuong_hieu` · `ghi_chu` | Ghi đè `TM_KHU_VUC` · `TM_DOI_THU` · `TM_THUONG_HIEU` · `TM_GHI_CHU` cho lần chạy này |
+| `base_id` · `table_thang_may` | Ghi vào Base / bảng khác |
+
+Tối thiểu cần Secret `ANTHROPIC_API_KEY` và `LARK_WEBHOOK_URL`; có thêm Lark App (`LARK_APP_ID`/`LARK_APP_SECRET`/`LARK_BASE_ID`) thì ghi cả bảng 14.6.
+**Chống trùng theo Link** (bảng 14.6 + bộ nhớ giữ trong cache Actions), link không có trong kết quả tìm kiếm bị loại.
+Cài đặt chi tiết: **[BAO-CAO-THANG-MAY.md](BAO-CAO-THANG-MAY.md)**.
+
+---
+
 ## Chạy thử ngay bằng curl
 
 ```bash
@@ -231,4 +247,5 @@ node scripts/fetch-ads-insights.js          # DATE_PRESET=maximum node scripts/.
 node scripts/post-feed.js --dry-run
 ```
 
-Không cần `npm install` — bộ này **không dùng thư viện ngoài nào**, chỉ cần Node 18 trở lên.
+Các engine Facebook **không dùng thư viện ngoài nào**, không cần `npm install`, chỉ cần Node 18 trở lên.
+Riêng agent `bao-cao-thang-may` dùng SDK Claude → chạy `npm install` một lần trước (Node 20 trở lên).

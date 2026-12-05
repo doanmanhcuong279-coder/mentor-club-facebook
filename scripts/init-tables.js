@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * init-tables.js — Tạo bộ 5 bảng mẫu module Facebook vào Lark Base được chỉ định.
+ * init-tables.js — Tạo bộ 5 bảng mẫu module Facebook (+ bảng 14.6 tin thang máy) vào Lark Base được chỉ định.
  *
  *   node scripts/init-tables.js            tạo bảng còn thiếu + thêm cột còn thiếu vào bảng đã có
  *   node scripts/init-tables.js --dry-run  chỉ in ra sẽ làm gì, không đụng vào Base
@@ -13,6 +13,7 @@
  * Biến môi trường: LARK_APP_ID, LARK_APP_SECRET, LARK_BASE_ID (bắt buộc), LARK_DOMAIN (tuỳ chọn).
  */
 const L = require('./lib/lark');
+const BANG_THANG_MAY = require('./lib/bang-thang-may').SPEC;
 
 const DRY = process.argv.includes('--dry-run');
 const T = { TEXT: 1, NUM: 2, SELECT: 3, DATE: 5, URL: 15, FILE: 17, LINK: 18, FORMULA: 20 };
@@ -149,6 +150,8 @@ const SPECS = [
       'Năm': formula('"Năm "&YEAR([Ngày bắt đầu])'),
     },
   },
+  // 14.6 — agent báo cáo thị trường thang máy (scripts/bao-cao-thang-may.js). Mẫu nằm ở lib/bang-thang-may.js.
+  BANG_THANG_MAY,
 ];
 
 // Lời nhắc cho cột sai kiểu ở Base cũ — nói rõ mất gì để admin tự quyết có sửa tay hay không.

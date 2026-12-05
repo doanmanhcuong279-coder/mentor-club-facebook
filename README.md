@@ -12,6 +12,7 @@ Mỗi việc là một **action gọi bằng HTTP**, nên Lark Base bấm nút l
 | 3 | `dang-bai` | Đăng bài ảnh / Reel / video có ảnh bìa lên Facebook | 14.3 |
 | 4 | `fetch-adaccounts` | Lấy tài khoản quảng cáo + tổng chi tiêu | 14.4 |
 | 5 | `fetch-ads-insights` | Lấy số liệu quảng cáo theo từng ngày | 14.5 |
+| 6 | `bao-cao-thang-may` | **Agent Claude** mỗi sáng quét Facebook · TikTok · web tìm tin thang máy → ghi bảng + gửi báo cáo vào nhóm Lark | 14.6 |
 
 ## Khởi tạo nhanh nhất — 1 lệnh
 
@@ -44,6 +45,7 @@ Muốn chạy trên đám mây (Lark bấm nút là đăng, không cần bật m
 | Triển khai cho mình / cho khách (dưới 20 phút) | **[TRIEN-KHAI.md](TRIEN-KHAI.md)** |
 | Xem chi tiết từng action + tham số | [ACTIONS.md](ACTIONS.md) |
 | Cấu hình nút bấm & tự động hoá trong Lark Base | [LARK-AUTOMATION.md](LARK-AUTOMATION.md) |
+| Bật agent báo cáo thị trường thang máy hằng ngày | **[BAO-CAO-THANG-MAY.md](BAO-CAO-THANG-MAY.md)** |
 
 ## Cột đã thêm về sau (Base dựng trước ngày này phải thêm tay)
 

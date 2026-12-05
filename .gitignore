@@ -4,3 +4,4 @@ node_modules/
 khach.config.json
 output/
 tmp/
+.bo-nho/
