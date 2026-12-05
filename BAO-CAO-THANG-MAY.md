@@ -1,6 +1,17 @@
 # Agent báo cáo thị trường thang máy — mỗi sáng gửi vào Lark
 
-Mỗi sáng lúc **~06:47** (giờ VN), GitHub Actions gọi Claude đi quét Internet rồi:
+> **Cách đang chạy: trên tài khoản Claude của chủ doanh nghiệp, không cần API key.**
+> Mỗi sáng ~06:47 (giờ VN) một tác vụ theo lịch trong Claude đánh thức phiên *"Agent báo cáo thang máy hằng ngày"*.
+> Phiên này tìm tin theo [prompts/bao-cao-thang-may.md](prompts/bao-cao-thang-may.md) rồi gửi báo cáo sang GitHub
+> (workflow `nhan-bao-cao-thang-may`). GitHub kiểm tra, chống trùng, ghi bảng 14.6 và gửi thẻ vào nhóm Lark.
+> - Chỉ cần Secret **`LARK_WEBHOOK_URL`** (bước 2 bên dưới). **Không cần** `ANTHROPIC_API_KEY`.
+> - Đổi đối thủ, khu vực, lưu ý → sửa phần *Cấu hình* trong `prompts/bao-cao-thang-may.md` (không dùng các Variable `TM_*`).
+> - Mỗi lần chạy dùng hạn mức gói Claude của anh/chị. Đổi giờ, tạm dừng → mục *Scheduled tasks* trong Claude.
+>
+> Cách cũ (GitHub tự gọi Claude API, cần API key, trả phí theo lượt) vẫn giữ trong workflow `bao-cao-thang-may` nhưng **đã tắt lịch**.
+> Phần dưới mô tả cả hai; chỗ nào nói `ANTHROPIC_API_KEY` / `TM_*` là chỉ dành cho cách cũ.
+
+Mỗi sáng lúc **~06:47** (giờ VN), agent quét Internet rồi:
 
 1. ghi từng tin mới vào bảng **`14.6 Tin thị trường thang máy`** trong Lark Base;
 2. gửi **một thẻ báo cáo** vào nhóm chat Lark của anh/chị.

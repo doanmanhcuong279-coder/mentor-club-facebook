@@ -1,16 +1,18 @@
 name: bao-cao-thang-may
 
-# Agent tổng hợp tin thị trường THANG MÁY (Facebook · TikTok · YouTube · báo · diễn đàn) → bảng 14.6 + nhóm Lark.
-# Tự chạy MỖI SÁNG lúc ~06:47 giờ VN (cron tính theo UTC: 23:47 hôm trước). GitHub có thể chạy trễ 5–30 phút.
-# Lịch chỉ chạy trên nhánh mặc định (main) của repo.
+# Agent tổng hợp tin thị trường THANG MÁY (Facebook · TikTok · YouTube · báo · diễn đàn) → bảng 14.6 + nhóm Lark,
+# tự nghiên cứu bằng Claude API (cần Secret ANTHROPIC_API_KEY, trả phí theo lượt).
+# HIỆN KHÔNG CHẠY THEO LỊCH: báo cáo hằng ngày do phiên Claude trên tài khoản của chủ doanh nghiệp làm
+# (prompts/bao-cao-thang-may.md → workflow nhan-bao-cao-thang-may). Muốn quay lại cách dùng API key thì
+# thêm lại khối dưới vào mục `on:` (06:47 giờ VN = 23:47 UTC):
+#   schedule:
+#     - cron: '47 23 * * *'
 #
 # Gọi qua HTTP:  POST https://api.github.com/repos/<OWNER>/<REPO>/dispatches
 #   body: {"event_type":"bao-cao-thang-may","client_payload":{...}}
 # Hoặc bấm tay: tab Actions → bao-cao-thang-may → Run workflow.
 
 on:
-  schedule:
-    - cron: '47 23 * * *'
   repository_dispatch:
     types: [bao-cao-thang-may]
   workflow_dispatch:
