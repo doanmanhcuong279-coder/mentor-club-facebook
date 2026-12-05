@@ -38,6 +38,8 @@ const MAX_SEARCH = Number(env('TM_MAX_SEARCH', '20'));
 const MAX_FETCH = Number(env('TM_MAX_FETCH', '10'));
 const MAX_RESUME = 6;                 // số lần nối tiếp tối đa khi API trả pause_turn
 const NGAY_NHO = 14;                  // nhớ tin đã báo cáo trong 14 ngày để không lặp lại
+const NGAY_GIU_BO_NHO = 60;           // bộ nhớ chống trùng giữ link trong 60 ngày
+const BO_NHO = path.join(__dirname, '..', '.bo-nho', 'da-bao-cao.json');
 const HINT = env('TABLE_THANG_MAY', SPEC.key);
 const WEBHOOK = env('LARK_WEBHOOK_URL');
 const WEBHOOK_SECRET = env('LARK_WEBHOOK_SECRET');
@@ -381,6 +383,35 @@ async function guiLark(payload) {
   return true;
 }
 
+// ───────────────────────── Bộ nhớ chống trùng + quyền riêng tư ─────────────────────────
+// Danh sách tin đã báo cáo, giữ giữa các lần chạy bằng cache của GitHub Actions.
+// Nhờ vậy vẫn chống trùng được khi chưa nối bảng Lark (chỉ gửi tin nhắn).
+function docBoNho() {
+  try { const j = JSON.parse(fs.readFileSync(BO_NHO, 'utf8')); return Array.isArray(j) ? j : []; }
+  catch { return []; }
+}
+function ghiBoNho(boNho, moi, ngay) {
+  const han = vnMidnight(ngay) - NGAY_GIU_BO_NHO * 864e5;
+  const ds = [
+    ...boNho.filter(r => r && r.link && r.ngay >= han),
+    ...moi.map(m => ({ tieuDe: m.tieu_de, link: m.link, ngay: vnMidnight(ngay) })),
+  ];
+  fs.mkdirSync(path.dirname(BO_NHO), { recursive: true });
+  fs.writeFileSync(BO_NHO, JSON.stringify(ds));
+}
+
+/** Repo công khai thì ai cũng xem được log, Summary, Artifacts → không in nội dung báo cáo ra đó. */
+async function repoCongKhai() {
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!repo || process.env.GITHUB_ACTIONS !== 'true') return false;   // chạy trên máy: in bình thường
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (r.status === 404) return false;            // chưa đăng nhập mà không thấy = repo riêng tư
+    const j = await r.json();
+    return !(r.ok && j.private === true);
+  } catch { return true; }                         // không chắc thì coi như công khai cho an toàn
+}
+
 // ───────────────────────── Ghi file + tóm tắt trên GitHub ─────────────────────────
 function luuFile(ngay, report, data) {
   const dir = path.join(__dirname, '..', 'output');
@@ -410,10 +441,17 @@ async function main() {
   const ngay = homNay();
   L.log(`Báo cáo thang máy ngày ${ddmmyyyy(ngay)} — model ${MODEL}, effort ${EFFORT}${DRY ? ' — DRY-RUN' : ''}`);
 
-  // 1) Đọc bảng 14.6 để biết tin nào đã báo cáo (chống trùng + nhắc Claude đừng lặp lại).
+  // 1) Tin nào đã báo cáo (bộ nhớ + bảng 14.6) — để chống trùng và nhắc Claude đừng lặp lại.
   const coLark = Boolean(L.APP_ID && process.env.LARK_APP_SECRET && L.BASE_ID);
-  if (!coLark && !DRY) throw new Error('Thiếu LARK_APP_ID / LARK_APP_SECRET / LARK_BASE_ID (đặt ở GitHub Secrets & Variables).');
-  let tk, table, meta, cu = [];
+  if (!coLark && !WEBHOOK && !DRY) {
+    throw new Error('Chưa có chỗ nhận báo cáo: đặt Secret LARK_WEBHOOK_URL (bot nhóm Lark) ' +
+      'và/hoặc LARK_APP_ID + LARK_APP_SECRET + LARK_BASE_ID (bảng 14.6).');
+  }
+  const congKhai = await repoCongKhai();
+  if (congKhai) L.log('Repo công khai → nội dung báo cáo chỉ gửi vào Lark, không in ra log / Summary / Artifacts.');
+  const boNho = docBoNho();
+  if (boNho.length) L.log(`Bộ nhớ: ${boNho.length} tin đã báo cáo các ngày trước.`);
+  let tk, table, meta, cu = [...boNho];
   if (coLark) {
     tk = await L.token();
     table = DRY ? await L.resolveTable(tk, HINT).catch(() => null) : await moBang(tk);
@@ -421,20 +459,22 @@ async function main() {
       meta = await L.getFields(tk, table);
       if (!meta.has('Link')) throw new Error(`Bảng ${table} không có cột "Link" — chạy action init-tables hoặc thêm tay cột Link (kiểu URL).`);
       const fieldNames = ['Tiêu đề', 'Link', 'Ngày báo cáo'].filter(n => meta.has(n));
-      cu = (await L.listRecords(tk, table, undefined, fieldNames)).map(r => ({
+      const dong = (await L.listRecords(tk, table, undefined, fieldNames)).map(r => ({
         tieuDe: L.plain(r.fields['Tiêu đề']),
         link: linkOf(r.fields['Link']),
         ngay: Number(r.fields['Ngày báo cáo']) || 0,
       }));
-      L.log(`Bảng ${table}: đang có ${cu.length} dòng.`);
+      cu = cu.concat(dong);
+      L.log(`Bảng ${table}: đang có ${dong.length} dòng.`);
     }
   } else {
-    L.log('! Không có thông tin Lark → dry-run không chống trùng với bảng.');
+    L.log('! Chưa nối Lark App/Base → không ghi bảng 14.6; chống trùng bằng bộ nhớ của các lần chạy trước.');
   }
   const daCo = new Set(cu.map(r => keyOf(r.link)).filter(Boolean));
-  const ganDay = cu
+  const ganDay = [...new Map(cu
     .filter(r => r.link && r.ngay >= vnMidnight(ngay) - NGAY_NHO * 864e5)
     .sort((a, b) => b.ngay - a.ngay)
+    .map(r => [keyOf(r.link), r])).values()]
     .slice(0, 150);
 
   // 2) Nghiên cứu.
@@ -471,22 +511,30 @@ async function main() {
   if (bia.length) L.log(`! Bỏ ${bia.length} mục vì link không có trong kết quả tìm kiếm: ${bia.map(m => m.link).join(' , ').slice(0, 400)}`);
   const cp = chiPhi();
   const thongKe = `${moi.length} mục mới · bỏ ${trung.length} trùng, ${bia.length} link không xác minh · ` +
-    `${usage.search} lượt tìm, ${usage.fetch} lượt mở trang` + (cp != null ? ` · chi phí ước tính ~$${cp.toFixed(2)}` : '');
+    `${usage.search} lượt tìm, ${usage.fetch} lượt mở trang` + (cp != null ? ` · chi phí ước tính ~$${cp.toFixed(2)}` : '') +
+    (table || DRY ? '' : ` · chưa nối bảng ${SPEC.key}`);
   L.log('Kết quả: ' + thongKe);
   L.log(`  token: vào ${usage.in}, ra ${usage.out}, ghi cache ${usage.cw}, đọc cache ${usage.cr}`);
 
-  luuFile(ngay, report, { ngay, tong_quan: tongQuan, moi, trung, link_khong_xac_minh: bia, usage, chi_phi_uoc_tinh_usd: cp });
-  tomTatGithub(ngay, tongQuan, moi, thongKe);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice title=Báo cáo thang máy::${thongKe}`);
+  if (!congKhai) {
+    luuFile(ngay, report, { ngay, tong_quan: tongQuan, moi, trung, link_khong_xac_minh: bia, usage, chi_phi_uoc_tinh_usd: cp });
+    tomTatGithub(ngay, tongQuan, moi, thongKe);
+  } else if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+      `# 🛗 Báo cáo thang máy — ${ddmmyyyy(ngay)}\n\n${thongKe}\n\n` +
+      `Repo công khai nên nội dung báo cáo không hiện ở đây — xem trong nhóm Lark / bảng ${SPEC.key}.\n`);
+  }
 
   if (DRY) {
-    console.log('\n' + report + '\n');
-    L.log('DRY-RUN: không ghi Base, không gửi tin. File báo cáo nằm trong thư mục output/.');
+    if (!congKhai) console.log('\n' + report + '\n');
+    L.log(`DRY-RUN: không ghi Base, không gửi tin.${congKhai ? '' : ' File báo cáo nằm trong thư mục output/.'}`);
     return;
   }
 
   // 5) Ghi Lark + gửi báo cáo.
   L.log('Bước 3/3 — ghi bảng và gửi báo cáo…');
-  const rows = moi.map(m => ({
+  const rows = !table ? [] : moi.map(m => ({
     fields: L.buildFields(meta, {
       'Tiêu đề': m.tieu_de,
       'Nhóm': m.nhom,
@@ -502,9 +550,12 @@ async function main() {
       'Trạng thái': 'Mới',
     }),
   }));
-  const added = await L.batchCreate(tk, table, rows);
-  L.log(`✔ Ghi ${added} dòng vào bảng ${table}.`);
+  if (table) {
+    const added = await L.batchCreate(tk, table, rows);
+    L.log(`✔ Ghi ${added} dòng vào bảng ${table}.`);
+  }
   if (await guiLark(theBaoCao(ngay, tongQuan, moi, thongKe))) L.log('✔ Đã gửi báo cáo vào nhóm Lark.');
+  ghiBoNho(boNho, moi, ngay);
 }
 
 function loiDeHieu(e) {
@@ -520,6 +571,7 @@ function loiDeHieu(e) {
 main().catch(async e => {
   const msg = loiDeHieu(e);
   console.error('\n✖ ' + msg);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log('::error title=Báo cáo thang máy lỗi::' + msg.replace(/\r?\n/g, ' '));
   if (!DRY) await guiLark(theLoi(homNay(), msg)).catch(x => console.error('  (gửi báo lỗi vào Lark cũng lỗi: ' + x.message + ')'));
   process.exit(1);
 });

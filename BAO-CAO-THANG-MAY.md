@@ -23,7 +23,15 @@ Khu vực mặc định: **TP.HCM & miền Nam** (đã tính địa giới mới
 
 ## Cài đặt — khoảng 10 phút
 
-Phần Lark App + `LARK_BASE_ID` dùng chung với module Facebook (xem [TRIEN-KHAI.md](TRIEN-KHAI.md)). Chỉ cần thêm:
+**Tối thiểu chỉ cần 3 việc:** bật Actions (bước 0) + Secret `ANTHROPIC_API_KEY` (bước 1) + Secret `LARK_WEBHOOK_URL` (bước 2).
+Như vậy là sáng nào nhóm Lark cũng nhận báo cáo. Muốn **thêm bảng 14.6** trong Lark Base thì nối Lark App
+(`LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_BASE_ID`, dùng chung với module Facebook, xem [TRIEN-KHAI.md](TRIEN-KHAI.md)).
+Chưa nối thì agent vẫn chống trùng bằng bộ nhớ riêng giữ giữa các lần chạy.
+
+### 0. Bật GitHub Actions cho repo (bắt buộc với repo fork)
+
+Repo fork mặc định **tắt** Actions. Vào tab **Actions** của repo → bấm
+**"I understand my workflows, go ahead and enable them"**. Chưa bật thì lịch hằng ngày không chạy.
 
 ### 1. API key Claude → Secret `ANTHROPIC_API_KEY`
 
@@ -63,7 +71,11 @@ Chưa đặt `LARK_WEBHOOK_URL` thì agent vẫn chạy và ghi bảng, chỉ kh
    Chờ 3–10 phút, mở lần chạy → tab **Summary** xem báo cáo. Lần này **không ghi Base, không gửi tin**.
 2. Ưng ý thì *Run workflow* lần nữa với ô *mode* để trống → bảng 14.6 có dữ liệu, nhóm Lark nhận thẻ báo cáo.
 
-Bảng **14.6 tự được tạo** ở lần chạy thật đầu tiên (hoặc chạy action `init-tables`).
+Bảng **14.6 tự được tạo** ở lần chạy thật đầu tiên nếu đã nối Lark App (hoặc chạy action `init-tables`).
+
+> **Repo công khai** (vd bản fork của repo công khai): ai cũng xem được log, tab Summary và Artifacts. Vì vậy trên repo công khai,
+> agent **không in nội dung báo cáo** ra các chỗ đó (kể cả khi `--dry-run`), chỉ in số liệu tổng. Nội dung chỉ gửi vào nhóm Lark / bảng 14.6.
+> Muốn xem trước bằng `--dry-run` thì chạy trên máy, hoặc dùng một repo riêng tư.
 
 ### 5. Lịch chạy
 
@@ -103,7 +115,7 @@ Gợi ý: tạo view *Khách tiềm năng – Mới – Ưu tiên Cao* cho độ
 4. Nếu model chính từ chối một yêu cầu, server tự chạy lại trên model dự phòng (`fallbacks: "default"`).
 5. Chạy lỗi (hết credit, sai key…) → nhóm Lark nhận **thẻ đỏ** kèm lý do và nút *Xem log*.
 
-Mỗi lần chạy còn lưu báo cáo gốc (`.md`) và dữ liệu (`.json`) ở mục **Artifacts** của lần chạy, giữ 30 ngày.
+Repo riêng tư: mỗi lần chạy còn lưu báo cáo gốc (`.md`) và dữ liệu (`.json`) ở mục **Artifacts** của lần chạy, giữ 30 ngày.
 
 ## Chi phí
 
@@ -128,6 +140,8 @@ node scripts/bao-cao-thang-may.js             # chạy thật
 | `Thiếu ANTHROPIC_API_KEY` / `API key sai` | Kiểm tra Secret `ANTHROPIC_API_KEY` |
 | `vượt giới hạn (429)` / lỗi credit | Nạp thêm credit hoặc chờ vài phút rồi chạy lại |
 | nhắc tới *web search* / *web fetch* | Bật web search và web fetch cho tổ chức trong Claude Console |
+| `Chưa có chỗ nhận báo cáo` | Đặt Secret `LARK_WEBHOOK_URL` (hoặc nối Lark App để ghi bảng 14.6) |
+| Không thấy lần chạy nào trong tab Actions | Chưa bật Actions cho repo fork — xem bước 0 |
 | `Gửi tin Lark lỗi` | Kiểm tra `LARK_WEBHOOK_URL`; nếu bot bật chữ ký thì phải có đúng `LARK_WEBHOOK_SECRET` |
 | `Bỏ N mục vì link không có trong kết quả tìm kiếm` | Bình thường — đó là bộ lọc chống link bịa đang làm việc |
 | Ít tin hoặc `0 mục mới` | Ngày đó ít tin công khai mới; thử thêm `TM_GHI_CHU`, `TM_DOI_THU` cụ thể hơn |

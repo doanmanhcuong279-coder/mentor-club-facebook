@@ -214,7 +214,8 @@ Tự chạy **mỗi sáng ~06:47 giờ VN** (lịch cron trong workflow), không
 | `khu_vuc` · `doi_thu` · `thuong_hieu` · `ghi_chu` | Ghi đè `TM_KHU_VUC` · `TM_DOI_THU` · `TM_THUONG_HIEU` · `TM_GHI_CHU` cho lần chạy này |
 | `base_id` · `table_thang_may` | Ghi vào Base / bảng khác |
 
-Cần thêm Secret `ANTHROPIC_API_KEY` và `LARK_WEBHOOK_URL`. **Chống trùng theo Link**, link không có trong kết quả tìm kiếm bị loại.
+Tối thiểu cần Secret `ANTHROPIC_API_KEY` và `LARK_WEBHOOK_URL`; có thêm Lark App (`LARK_APP_ID`/`LARK_APP_SECRET`/`LARK_BASE_ID`) thì ghi cả bảng 14.6.
+**Chống trùng theo Link** (bảng 14.6 + bộ nhớ giữ trong cache Actions), link không có trong kết quả tìm kiếm bị loại.
 Cài đặt chi tiết: **[BAO-CAO-THANG-MAY.md](BAO-CAO-THANG-MAY.md)**.
 
 ---

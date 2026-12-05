@@ -35,6 +35,12 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Nạp bộ nhớ tin đã báo cáo (chống trùng giữa các ngày)
+        uses: actions/cache/restore@v4
+        with:
+          path: .bo-nho
+          key: bo-nho-thang-may-${{ github.run_id }}
+          restore-keys: bo-nho-thang-may-
       - name: Tổng hợp tin thang máy → bảng 14.6 + nhóm Lark
         env:
           # Bí mật — Settings → Secrets and variables → Actions → Secrets
@@ -61,6 +67,13 @@ jobs:
         run: |
           if [ "$MODE" = "--dry-run" ]; then node scripts/bao-cao-thang-may.js --dry-run
           else node scripts/bao-cao-thang-may.js; fi
+      - name: Lưu bộ nhớ tin đã báo cáo
+        if: success() && hashFiles('.bo-nho/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .bo-nho
+          key: bo-nho-thang-may-${{ github.run_id }}
+      # Repo công khai thì script không ghi output/ (ai cũng tải được Artifacts) → bước này tự bỏ qua.
       - name: Lưu báo cáo (tải về ở mục Artifacts, giữ 30 ngày)
         if: always()
         uses: actions/upload-artifact@v4
